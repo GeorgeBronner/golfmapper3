@@ -1,11 +1,12 @@
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict
 
 from app.dependencies import db_dependency, user_dependency
 from app.limiter import limiter
 from app.models import Users
+from app.routers.password_reset import queue_password_changed_email
 from app.security import NewPassword, hash_password, verify_password
 
 router = APIRouter(prefix="/user", tags=["user"])
@@ -41,7 +42,11 @@ async def user_info(user: user_dependency, db: db_dependency):
 @router.put("/password", status_code=status.HTTP_204_NO_CONTENT)
 @limiter.limit("5/minute")
 async def update_password(
-    request: Request, user: user_dependency, db: db_dependency, user_verification: UserVerification
+    request: Request,
+    user: user_dependency,
+    db: db_dependency,
+    user_verification: UserVerification,
+    background_tasks: BackgroundTasks,
 ):
     user_model = db.query(Users).filter(Users.id == user.get("id")).first()
     if user_model is None:
@@ -51,3 +56,4 @@ async def update_password(
     user_model.hashed_password = hash_password(user_verification.new_password)
     user_model.token_version += 1
     db.commit()
+    queue_password_changed_email(background_tasks, user_model)
