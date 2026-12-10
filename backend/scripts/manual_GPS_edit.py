@@ -3,7 +3,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy import Column, Float, Integer, String, create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.orm import Mapped, declarative_base, mapped_column, sessionmaker
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
@@ -28,8 +28,8 @@ class courses(Base):
     city = Column(String)
     state = Column(String)
     country = Column(String)
-    latitude = Column(Float)
-    longitude = Column(Float)
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
 
     @property
     def display_name(self):
@@ -52,6 +52,8 @@ try:
     result = int(input("Which course id to you want to edit? "))
     i = session_sqlite.get(courses, result)
     # j = session.get(courses, result)
+    if i is None:
+        raise SystemExit(f"No course with id {result}")
 
     print(f"Course: {i.display_name}, city: {i.city}, country: {i.country}, id: {i.id}")
     result = input("Is this the course you want to edit? ")

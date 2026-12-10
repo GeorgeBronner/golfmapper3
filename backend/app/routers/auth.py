@@ -38,14 +38,14 @@ db_dependency = Annotated[Session, Depends(get_db)]
 _DUMMY_HASH = hash_password("no-such-user")
 
 
-def authenticate_user(username: str, password: str, db: Session) -> Users | bool:
+def authenticate_user(username: str, password: str, db: Session) -> Users | None:
     # Usernames are unique case-insensitively (see create_user), so match that way.
     user = db.query(Users).filter(func.lower(Users.username) == username.lower()).first()
     # Verify before looking at the account, so response time doesn't reveal
     # whether the username exists or is active.
     password_ok = verify_password(password, user.hashed_password if user else _DUMMY_HASH)
     if user is None or not user.is_active or not password_ok:
-        return False
+        return None
     return user
 
 
@@ -77,7 +77,7 @@ async def get_current_user(
 ):
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id: int = payload.get("id")
+        user_id: int | None = payload.get("id")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials") from None
     if user_id is None:

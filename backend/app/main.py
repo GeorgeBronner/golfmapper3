@@ -86,7 +86,8 @@ Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 
 # --- Rate limiting ---
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+# slowapi types its handler for RateLimitExceeded only; Starlette's signature wants any Exception.
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # ty: ignore[invalid-argument-type]
 
 
 # FastAPI's default 422 body puts a list of Pydantic error objects in

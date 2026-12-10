@@ -37,6 +37,10 @@ asyncio_mode = "auto"
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
 
+[tool.ty.environment]
+# Tests import the standalone tools in scripts/ by module name.
+extra-paths = ["scripts"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py314"
@@ -62,4 +66,5 @@ dev = [
     "pytest>=9.1",
     "pytest-asyncio>=1.4",
     "httpx2>=2.13",
+    "ty>=1.4.0",
 ]

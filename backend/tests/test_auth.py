@@ -28,28 +28,28 @@ def test_authenticate_user(test_user):
     assert authenticated_user.username == test_user.username
 
     none_user = authenticate_user("wrong_username", "password", db)
-    assert none_user is False
+    assert none_user is None
 
     wrong_password = authenticate_user(test_user.username, "wrong_password", db)
-    assert wrong_password is False
+    assert wrong_password is None
 
 
-def test_authenticate_user_over_72_bytes_returns_false(test_user):
+def test_authenticate_user_over_72_bytes_returns_none(test_user):
     # bcrypt 5.x raises ValueError for >72-byte passwords; login must return
-    # False (→ 401), not crash with a 500.
+    # None (→ 401), not crash with a 500.
     db = TestingSessionLocal()
     result = authenticate_user(test_user.username, "x" * 100, db)
-    assert result is False
+    assert result is None
 
 
-def test_authenticate_inactive_user_returns_false(test_user):
+def test_authenticate_inactive_user_returns_none(test_user):
     db = TestingSessionLocal()
     user = db.merge(test_user)
     user.is_active = False
     db.commit()
 
     result = authenticate_user(test_user.username, "password", db)
-    assert result is False
+    assert result is None
 
 
 def test_create_access_token(test_user):
@@ -198,7 +198,9 @@ def test_email_is_stored_lowercase(clean_users):
 
 def test_login_username_is_case_insensitive(test_user):
     db = TestingSessionLocal()
-    assert authenticate_user(test_user.username.upper(), "password", db).id == test_user.id
+    user = authenticate_user(test_user.username.upper(), "password", db)
+    assert user is not None
+    assert user.id == test_user.id
 
 
 def test_refresh_keeps_original_auth_time_and_caps_session(test_user):

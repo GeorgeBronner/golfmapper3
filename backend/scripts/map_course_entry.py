@@ -4,6 +4,7 @@ Allows adding new courses to the database by clicking on a map
 Uses OpenStreetMaps with Leaflet and reverse geocoding
 """
 
+import io
 import json
 import sys
 from datetime import datetime, timezone
@@ -23,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.geo import COUNTRY_CODES, CountryCode, StateCode, check_state_for_country, nominatim_to_geo  # noqa: E402
 
 # Fix encoding for Windows console
-if sys.platform == "win32":
+if sys.platform == "win32" and isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8")
 
 # Database setup
