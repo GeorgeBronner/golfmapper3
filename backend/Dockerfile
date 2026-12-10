@@ -2,7 +2,8 @@ FROM python:3.14-slim
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir uv
+# pyproject.toml's cooldown doesn't cover uv itself, so apply the same 3 days here.
+RUN pip install --no-cache-dir --uploaded-prior-to P3D uv
 
 COPY pyproject.toml uv.lock ./
 
