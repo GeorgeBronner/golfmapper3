@@ -9,6 +9,7 @@ from typing import Annotated
 
 import mailtrap as mt
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from limits import RateLimitItem
 from limits import parse as parse_limit
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -28,6 +29,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 TOKEN_EXPIRY_MINUTES = 15
 # Caps how many reset emails one inbox can be sent, however many IPs ask.
 EMAIL_RATE_LIMIT = parse_limit("3/hour")
+# Same idea for "password changed" notices: signup doesn't verify addresses, so
+# repeated password changes could otherwise flood someone else's inbox.
+CHANGED_EMAIL_RATE_LIMIT = parse_limit("5/hour")
 
 db_dependency = Annotated[Session, Depends(get_db)]
 
@@ -103,12 +107,15 @@ def _send_password_changed_email(to_email: str, to_name: str) -> None:
 def _send_password_changed_email_background(user_id: int, to_email: str, to_name: str) -> None:
     try:
         _send_password_changed_email(to_email=to_email, to_name=to_name)
-    except (mt.AuthorizationError, mt.APIError) as e:
+    except Exception as e:
         logger.error("Password changed email failed for user_id=%s: %s", user_id, e)
 
 
 def queue_password_changed_email(background_tasks: BackgroundTasks, user: Users) -> None:
     """Tell the account owner their password changed. Call after the change is committed."""
+    if not _within_email_rate_limit(user.email, CHANGED_EMAIL_RATE_LIMIT, "password-changed-email"):
+        logger.warning("Password changed email rate limited for user_id=%s", user.id)
+        return
     background_tasks.add_task(
         _send_password_changed_email_background,
         user.id,
@@ -117,12 +124,18 @@ def queue_password_changed_email(background_tasks: BackgroundTasks, user: Users)
     )
 
 
-def _within_email_rate_limit(email: str) -> bool:
-    # Counted for every address, registered or not, so hitting the limit says
-    # nothing about whether an account exists.
+def _within_email_rate_limit(email: str, limit: RateLimitItem, namespace: str) -> bool:
     if not limiter.enabled:
         return True
-    return limiter.limiter.hit(EMAIL_RATE_LIMIT, "forgot-password-email", _hash_token(email.lower()))
+    return limiter.limiter.hit(limit, namespace, _hash_token(email.lower()))
+
+
+def discard_reset_tokens(db: Session, user_id: int) -> None:
+    """Cancel the user's unused reset links. The caller commits."""
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user_id,
+        PasswordResetToken.used == False,  # noqa: E712
+    ).delete()
 
 
 def _send_reset_email_background(user_id: int, to_email: str, to_name: str, reset_url: str) -> None:
@@ -131,7 +144,9 @@ def _send_reset_email_background(user_id: int, to_email: str, to_name: str, rese
     # leak whether the email was registered through response timing.
     try:
         _send_reset_email(to_email=to_email, to_name=to_name, reset_url=reset_url)
-    except (mt.AuthorizationError, mt.APIError) as e:
+    except Exception as e:
+        # Catch everything, network errors included: an unhandled exception is
+        # reported to Sentry with local variables, which hold the reset link.
         logger.error("Password reset email failed for user_id=%s: %s", user_id, e)
 
 
@@ -171,15 +186,14 @@ async def forgot_password(
 
     # Always return success to avoid user enumeration. Over the per-email limit
     # we do nothing, which leaves any link already sent still usable.
+    # The limit counts every address, registered or not, so hitting it says
+    # nothing about whether an account exists.
     user = None
-    if _within_email_rate_limit(body.email):
+    if _within_email_rate_limit(body.email, EMAIL_RATE_LIMIT, "forgot-password-email"):
         user = db.query(Users).filter(func.lower(Users.email) == body.email.lower()).first()
     if user:
         # Invalidate any existing unused tokens for this user
-        db.query(PasswordResetToken).filter(
-            PasswordResetToken.user_id == user.id,
-            PasswordResetToken.used == False,  # noqa: E712
-        ).delete()
+        discard_reset_tokens(db, user.id)
 
         raw_token = secrets.token_urlsafe(32)
         token_hash = _hash_token(raw_token)

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { takeResetToken } from './resetToken';
+import { takeResetToken, reloadOnNewResetLink } from './resetToken';
 
 const at = (url) => new URL(url, 'https://golf.example.com');
 
@@ -30,5 +30,29 @@ describe('takeResetToken', () => {
 
         expect(takeResetToken(at('/map#token=abc123'), history)).toBeNull();
         expect(history.replaceState).not.toHaveBeenCalled();
+    });
+
+    it.each(['/reset-password/', '/Reset-Password'])('accepts the path variant %s', (path) => {
+        const history = { state: null, replaceState: vi.fn() };
+
+        expect(takeResetToken(at(`${path}#token=abc123`), history)).toBe('abc123');
+    });
+});
+
+describe('reloadOnNewResetLink', () => {
+    const location = (url) => Object.assign(at(url), { reload: vi.fn() });
+
+    it('reloads when a token arrives on the reset page', () => {
+        const loc = location('/reset-password#token=new');
+        reloadOnNewResetLink(loc);
+
+        expect(loc.reload).toHaveBeenCalled();
+    });
+
+    it.each(['/reset-password#other', '/map#token=new'])('does not reload for %s', (url) => {
+        const loc = location(url);
+        reloadOnNewResetLink(loc);
+
+        expect(loc.reload).not.toHaveBeenCalled();
     });
 });

@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 from app.dependencies import db_dependency, user_dependency
 from app.limiter import limiter
 from app.models import Users
-from app.routers.password_reset import queue_password_changed_email
+from app.routers.password_reset import discard_reset_tokens, queue_password_changed_email
 from app.security import NewPassword, hash_password, verify_password
 
 router = APIRouter(prefix="/user", tags=["user"])
@@ -55,5 +55,6 @@ async def update_password(
         raise HTTPException(status_code=401, detail="Error on password verification")
     user_model.hashed_password = hash_password(user_verification.new_password)
     user_model.token_version += 1
+    discard_reset_tokens(db, user_model.id)
     db.commit()
     queue_password_changed_email(background_tasks, user_model)

@@ -161,3 +161,69 @@ def test_login_checks_a_password_hash_whether_or_not_user_exists(test_user, monk
     assert auth.authenticate_user(username, "wrong_password", db) is False
     assert len(checked) == 1
     db.close()
+
+
+@pytest.mark.parametrize(
+    "change_password",
+    [
+        lambda: client.put(
+            "/api/v1/user/password", json={"password": "password", "new_password": "a-new-password-123"}
+        ),
+        lambda: client.patch("/api/v1/admin/users/1/password", json={"new_password": "a-new-password-123"}),
+    ],
+    ids=["profile", "admin"],
+)
+def test_password_change_cancels_outstanding_reset_link(test_user, signed_in, changed_emails, change_password):
+    _add_token(test_user.id, "old-link")
+    assert change_password().is_success
+
+    response = client.post(RESET, json={"token": "old-link", "new_password": "attacker-password-123"})
+
+    assert response.status_code == 400
+
+
+def test_password_changed_emails_are_limited_per_address(test_user, signed_in, changed_emails):
+    for i in range(7):
+        response = client.patch(
+            f"/api/v1/admin/users/{test_user.id}/password", json={"new_password": f"a-new-password-{i}"}
+        )
+        # The password change itself is never refused.
+        assert response.status_code == 200
+
+    assert len(changed_emails) == 5
+
+
+@pytest.mark.parametrize("sender", ["_send_reset_email", "_send_password_changed_email"])
+def test_mail_network_error_is_logged_not_raised(monkeypatch, caplog, sender):
+    def fail(**kwargs):
+        raise ConnectionError("mail server unreachable")
+
+    monkeypatch.setattr(password_reset, sender, fail)
+
+    if sender == "_send_reset_email":
+        password_reset._send_reset_email_background(1, "a@example.com", "Al", "https://x/reset-password#token=secret")
+    else:
+        password_reset._send_password_changed_email_background(1, "a@example.com", "Al")
+
+    assert "mail server unreachable" in caplog.text
+    assert "secret" not in caplog.text
+
+
+def test_unregistered_address_gets_same_response_over_the_limit(reset_emails):
+    responses = [_forgot("nobody@example.com", f"10.0.0.{i}") for i in range(4)]
+
+    assert {(r.status_code, r.text) for r in responses} == {(200, responses[0].text)}
+    assert reset_emails == []
+
+
+def test_inactive_user_login_still_checks_a_password_hash(test_user, monkeypatch):
+    db = TestingSessionLocal()
+    user = db.merge(test_user)
+    user.is_active = False
+    db.commit()
+    checked = []
+    monkeypatch.setattr(auth, "verify_password", lambda p, h: checked.append(h) or True)
+
+    assert auth.authenticate_user(test_user.username, "password", db) is False
+    assert len(checked) == 1
+    db.close()
