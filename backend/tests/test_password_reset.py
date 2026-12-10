@@ -158,7 +158,7 @@ def test_login_checks_a_password_hash_whether_or_not_user_exists(test_user, monk
     monkeypatch.setattr(auth, "verify_password", lambda p, h: checked.append(h) or real_verify(p, h))
     db = TestingSessionLocal()
 
-    assert auth.authenticate_user(username, "wrong_password", db) is False
+    assert auth.authenticate_user(username, "wrong_password", db) is None
     assert len(checked) == 1
     db.close()
 
@@ -224,6 +224,6 @@ def test_inactive_user_login_still_checks_a_password_hash(test_user, monkeypatch
     checked = []
     monkeypatch.setattr(auth, "verify_password", lambda p, h: checked.append(h) or True)
 
-    assert auth.authenticate_user(test_user.username, "password", db) is False
+    assert auth.authenticate_user(test_user.username, "password", db) is None
     assert len(checked) == 1
     db.close()

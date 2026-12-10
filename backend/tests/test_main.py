@@ -1,5 +1,6 @@
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
+from starlette.routing import Route
 
 from app import main
 from app.main import app
@@ -23,7 +24,7 @@ def test_metrics_served_to_direct_scrape_only():
 def test_api_docs_only_in_development():
     def doc_paths(environment):
         built = FastAPI(**main._docs_config(environment))
-        return {route.path for route in built.routes}
+        return {route.path for route in built.routes if isinstance(route, Route)}
 
     assert {"/docs", "/redoc", "/openapi.json"} <= doc_paths("development")
     assert doc_paths("production") == set()

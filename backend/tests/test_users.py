@@ -26,7 +26,7 @@ def test_password_change_success(test_user):
     response = client.put("/api/v1/user/password", json=request_body)
     assert response.status_code == status.HTTP_204_NO_CONTENT
     db = TestingSessionLocal()
-    user = db.query(Users).filter(Users.username == "georgetest").first()
+    user = db.query(Users).filter(Users.username == "georgetest").one()
     assert bcrypt.checkpw(b"newpassword", user.hashed_password.encode())
 
 

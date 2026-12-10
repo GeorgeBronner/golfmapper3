@@ -124,6 +124,7 @@ def course_points(
     points = [
         [course_id, round(lat, 5), round(lon, 5), course_display_name(club, name)]
         for course_id, lat, lon, club, name in query.order_by(Courses.id)
+        if lat is not None and lon is not None  # already filtered in SQL; narrows the type
     ]
     return {"fields": ["id", "lat", "lon", "name"], "points": points}
 

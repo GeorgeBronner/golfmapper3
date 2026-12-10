@@ -1,8 +1,8 @@
+import builtins
 from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean,
-    Column,
     DateTime,
     Float,
     ForeignKey,
@@ -11,7 +11,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -31,18 +31,20 @@ def course_display_name(club_name: str | None, course_name: str | None) -> str:
 class Courses(Base):
     __tablename__ = "courses"
 
-    id = Column(Integer, primary_key=True)
-    club_name = Column(String)
-    course_name = Column(String)
-    created_at = Column(DateTime, nullable=True)
-    address = Column(String, nullable=True)
-    city = Column(String)
-    state = Column(String)
-    country = Column(String)
-    latitude = Column(Float)
-    longitude = Column(Float)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    club_name: Mapped[str | None] = mapped_column(String)
+    course_name: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    address: Mapped[str | None] = mapped_column(String, nullable=True)
+    city: Mapped[str | None] = mapped_column(String)
+    state: Mapped[str | None] = mapped_column(String)
+    country: Mapped[str | None] = mapped_column(String)
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
 
-    user_courses = relationship("UserCourses", back_populates="course", cascade="all, delete-orphan")
+    user_courses: Mapped[list["UserCourses"]] = relationship(
+        "UserCourses", back_populates="course", cascade="all, delete-orphan"
+    )
 
     @property
     def display_name(self):
@@ -58,21 +60,24 @@ class Users(Base):
 
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    email = Column(String, unique=True)
-    username = Column(String, unique=True)
-    first_name = Column(String)
-    last_name = Column(String)
-    hashed_password = Column(String)
-    is_active = Column(Boolean, default=True)
-    role = Column(String)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True, autoincrement=True)
+    # The DB allows NULL in the columns typed non-Optional below, but the app always sets them.
+    email: Mapped[str] = mapped_column(String, unique=True, nullable=True)
+    username: Mapped[str] = mapped_column(String, unique=True, nullable=True)
+    first_name: Mapped[str] = mapped_column(String, nullable=True)
+    last_name: Mapped[str] = mapped_column(String, nullable=True)
+    hashed_password: Mapped[str] = mapped_column(String, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=True)
+    role: Mapped[str] = mapped_column(String, nullable=True)
     # Bumped whenever the password changes, so tokens issued before the
     # change stop working instead of remaining valid until they expire.
-    token_version = Column(Integer, default=0, nullable=False)
-    created_at = Column(DateTime, default=_now)
-    updated_at = Column(DateTime, default=_now, onupdate=_now)
+    token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=_now, onupdate=_now)
 
-    courses = relationship("UserCourses", back_populates="user", cascade="all, delete-orphan")
+    courses: Mapped[list["UserCourses"]] = relationship(
+        "UserCourses", back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class UserCourses(Base):
@@ -81,15 +86,15 @@ class UserCourses(Base):
 
     __tablename__ = "user_courses"
 
-    id = Column(Integer, primary_key=True, index=True)
-    course_id = Column(Integer, ForeignKey("courses.id"), nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
-    year = Column(Integer, nullable=True)
-    created_at = Column(DateTime, default=_now)
-    updated_at = Column(DateTime, default=_now, onupdate=_now)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    course_id: Mapped[int] = mapped_column(Integer, ForeignKey("courses.id"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=_now, onupdate=_now)
 
-    user = relationship("Users", back_populates="courses")
-    course = relationship("Courses", back_populates="user_courses")
+    user: Mapped["Users"] = relationship("Users", back_populates="courses")
+    course: Mapped["Courses"] = relationship("Courses", back_populates="user_courses")
 
     __table_args__ = (
         # One entry per course per user (applies to freshly created databases;
@@ -102,39 +107,41 @@ class UserCourses(Base):
 class CourseRequests(Base):
     __tablename__ = "course_requests"
 
-    id = Column(Integer, primary_key=True, index=True)
-    request_type = Column(String, nullable=False)  # "new_course" | "location_change"
-    status = Column(String, default="pending", nullable=False)  # "pending" | "approved" | "rejected"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    request_type: Mapped[str] = mapped_column(String, nullable=False)  # "new_course" | "location_change"
+    status: Mapped[str] = mapped_column(
+        String, default="pending", nullable=False
+    )  # "pending" | "approved" | "rejected"
 
-    submitted_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    submitted_by_user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
 
     # Only for location_change
-    course_id = Column(Integer, ForeignKey("courses.id"), nullable=True)
-    original_latitude = Column(Float, nullable=True)
-    original_longitude = Column(Float, nullable=True)
+    course_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("courses.id"), nullable=True)
+    original_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    original_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # Proposed values (all fields for new_course; lat/lng for location_change)
-    club_name = Column(String, nullable=True)
-    course_name = Column(String, nullable=True)
-    address = Column(String, nullable=True)
-    city = Column(String, nullable=True)
-    state = Column(String, nullable=True)
-    country = Column(String, nullable=True)
-    latitude = Column(Float, nullable=False)
-    longitude = Column(Float, nullable=False)
+    club_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    course_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    address: Mapped[str | None] = mapped_column(String, nullable=True)
+    city: Mapped[str | None] = mapped_column(String, nullable=True)
+    state: Mapped[str | None] = mapped_column(String, nullable=True)
+    country: Mapped[str | None] = mapped_column(String, nullable=True)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
 
     # Admin review
-    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    review_message = Column(String, nullable=True)
-    reviewed_at = Column(DateTime, nullable=True)
-    approved_course_id = Column(Integer, ForeignKey("courses.id"), nullable=True)
+    reviewed_by_user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id"), nullable=True)
+    review_message: Mapped[str | None] = mapped_column(String, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    approved_course_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("courses.id"), nullable=True)
 
-    created_at = Column(DateTime, default=_now)
-    updated_at = Column(DateTime, default=_now, onupdate=_now)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=_now, onupdate=_now)
 
-    submitted_by = relationship("Users", foreign_keys=[submitted_by_user_id])
-    reviewed_by = relationship("Users", foreign_keys=[reviewed_by_user_id])
-    course = relationship("Courses", foreign_keys=[course_id])
+    submitted_by: Mapped["Users"] = relationship("Users", foreign_keys=[submitted_by_user_id])
+    reviewed_by: Mapped["Users | None"] = relationship("Users", foreign_keys=[reviewed_by_user_id])
+    course: Mapped["Courses | None"] = relationship("Courses", foreign_keys=[course_id])
 
     __table_args__ = (
         # One pending location-change request per (user, course) — status is
@@ -158,12 +165,12 @@ class CourseRequests(Base):
 class PasswordResetToken(Base):
     __tablename__ = "password_reset_tokens"
 
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    token_hash = Column(String, nullable=False, unique=True)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    used = Column(Boolean, default=False, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=_now)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=_now)
 
     __table_args__ = (Index("ix_prt_token_hash", "token_hash"),)
 
@@ -171,30 +178,36 @@ class PasswordResetToken(Base):
 class RankingLists(Base):
     __tablename__ = "ranking_lists"
 
-    id = Column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # Stable key, e.g. "golf-digest-us-public"; the seed script matches on it.
-    slug = Column(String, nullable=False, unique=True)
-    name = Column(String, nullable=False)
-    publisher = Column(String, nullable=False)
-    scope = Column(String, nullable=False)  # e.g. "us-public"
-    size = Column(Integer, nullable=True)
+    slug: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    publisher: Mapped[str] = mapped_column(String, nullable=False)
+    scope: Mapped[str] = mapped_column(String, nullable=False)  # e.g. "us-public"
+    size: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    editions = relationship("RankingEditions", back_populates="list", cascade="all, delete-orphan")
+    editions: Mapped[list["RankingEditions"]] = relationship(
+        "RankingEditions", back_populates="list", cascade="all, delete-orphan"
+    )
 
 
 class RankingEditions(Base):
     __tablename__ = "ranking_editions"
 
-    id = Column(Integer, primary_key=True)
-    list_id = Column(Integer, ForeignKey("ranking_lists.id"), nullable=False, index=True)
-    label = Column(String, nullable=False)  # "2021-22"
-    start_year = Column(Integer, nullable=False)  # sort key: first year of the edition
-    published_on = Column(String, nullable=True)  # "2021-09" or "2013-01-07"; precision varies
-    source_url = Column(String, nullable=True)
-    notes = Column(String, nullable=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    list_id: Mapped[int] = mapped_column(Integer, ForeignKey("ranking_lists.id"), nullable=False, index=True)
+    label: Mapped[str] = mapped_column(String, nullable=False)  # "2021-22"
+    start_year: Mapped[int] = mapped_column(Integer, nullable=False)  # sort key: first year of the edition
+    published_on: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )  # "2021-09" or "2013-01-07"; precision varies
+    source_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    notes: Mapped[str | None] = mapped_column(String, nullable=True)
 
-    list = relationship("RankingLists", back_populates="editions")
-    entries = relationship("RankingEntries", back_populates="edition", cascade="all, delete-orphan")
+    list: Mapped["RankingLists"] = relationship("RankingLists", back_populates="editions")
+    entries: Mapped[builtins.list["RankingEntries"]] = relationship(
+        "RankingEntries", back_populates="edition", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (UniqueConstraint("list_id", "label", name="uq_ranking_edition_label"),)
 
@@ -202,21 +215,23 @@ class RankingEditions(Base):
 class RankingEntries(Base):
     __tablename__ = "ranking_entries"
 
-    id = Column(Integer, primary_key=True)
-    edition_id = Column(Integer, ForeignKey("ranking_editions.id"), nullable=False, index=True)
-    course_id = Column(Integer, ForeignKey("courses.id"), nullable=False, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    edition_id: Mapped[int] = mapped_column(Integer, ForeignKey("ranking_editions.id"), nullable=False, index=True)
+    course_id: Mapped[int] = mapped_column(Integer, ForeignKey("courses.id"), nullable=False, index=True)
     # Unique per edition. Tied entries get consecutive ranks in list order, and
     # rank_label keeps what was printed ("T53") so the tie is not lost.
-    rank = Column(Integer, nullable=False)
-    rank_label = Column(String, nullable=True)  # only set for ties
-    access = Column(String, nullable=True)  # "public" | "private" as printed; blank when not stated
-    prior_rank = Column(String, nullable=True)  # as printed: "12", "T48", "NEW", "NR"
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    rank_label: Mapped[str | None] = mapped_column(String, nullable=True)  # only set for ties
+    access: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )  # "public" | "private" as printed; blank when not stated
+    prior_rank: Mapped[str | None] = mapped_column(String, nullable=True)  # as printed: "12", "T48", "NEW", "NR"
     # Names change between editions (Longaberger is now The Virtues).
-    published_name = Column(String, nullable=False)
-    points = Column(Float, nullable=True)
+    published_name: Mapped[str] = mapped_column(String, nullable=False)
+    points: Mapped[float | None] = mapped_column(Float, nullable=True)
 
-    edition = relationship("RankingEditions", back_populates="entries")
-    course = relationship("Courses")
+    edition: Mapped["RankingEditions"] = relationship("RankingEditions", back_populates="entries")
+    course: Mapped["Courses"] = relationship("Courses")
 
     __table_args__ = (
         UniqueConstraint("edition_id", "course_id", name="uq_ranking_entry_course"),

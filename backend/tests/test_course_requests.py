@@ -269,7 +269,7 @@ def test_admin_approve_location_change_updates_course(admin_user, existing_cours
     assert resp.json()["status"] == "approved"
 
     db = TestingSessionLocal()
-    course = db.query(Courses).filter(Courses.id == 300).first()
+    course = db.query(Courses).filter(Courses.id == 300).one()
     assert course.latitude == pytest.approx(31.5)
     assert course.longitude == pytest.approx(-96.5)
     db.close()
