@@ -34,14 +34,17 @@ oauth2_bearer = OAuth2PasswordBearer(tokenUrl="auth/token")
 db_dependency = Annotated[Session, Depends(get_db)]
 
 
+# Checked when no user matches, so that case costs the same as a wrong password.
+_DUMMY_HASH = hash_password("no-such-user")
+
+
 def authenticate_user(username: str, password: str, db: Session) -> Users | bool:
     # Usernames are unique case-insensitively (see create_user), so match that way.
     user = db.query(Users).filter(func.lower(Users.username) == username.lower()).first()
-    if user is None:
-        return False
-    if not user.is_active:
-        return False
-    if not verify_password(password, user.hashed_password):
+    # Verify before looking at the account, so response time doesn't reveal
+    # whether the username exists or is active.
+    password_ok = verify_password(password, user.hashed_password if user else _DUMMY_HASH)
+    if user is None or not user.is_active or not password_ok:
         return False
     return user
 

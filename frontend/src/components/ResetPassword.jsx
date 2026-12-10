@@ -1,18 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../services/api';
+import { resetToken as token } from '../utils/resetToken';
 
 function ResetPassword() {
-    const [searchParams] = useSearchParams();
-    // Capture the token once, then scrub it from the address bar so it
-    // doesn't linger in browser history or get leaked via referrer.
-    const [token] = useState(() => searchParams.get('token'));
-    useEffect(() => {
-        if (searchParams.get('token')) {
-            window.history.replaceState(null, '', window.location.pathname);
-        }
-    }, [searchParams]);
-
     const [password, setPassword] = useState('');
     const [confirm, setConfirm] = useState('');
     const [success, setSuccess] = useState(false);

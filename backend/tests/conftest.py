@@ -4,6 +4,7 @@ import bcrypt
 import pytest
 from sqlalchemy import text
 
+from app.config import settings
 from app.limiter import limiter
 from app.models import Courses, UserCourses, Users
 
@@ -18,6 +19,12 @@ def _reset_rate_limiter():
     # can trip a real 429 depending on what ran before it.
     limiter.reset()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_real_email(monkeypatch):
+    # A developer's .env may hold a real key; tests must never send mail with it.
+    monkeypatch.setattr(settings, "MAILTRAP_API_KEY", "")
 
 
 @pytest.fixture

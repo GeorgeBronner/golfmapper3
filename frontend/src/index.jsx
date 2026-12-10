@@ -1,3 +1,5 @@
+// Keep first: strips the password reset token from the URL before anything records it.
+import { resetToken } from './utils/resetToken';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
@@ -12,7 +14,9 @@ Sentry.init({
     // Built bundles keep Sentry's default environment; only the Vite dev server is tagged.
     environment: import.meta.env.DEV ? "development" : undefined,
     dsn: import.meta.env.VITE_SENTRY_DSN,
-    integrations: [
+    // Tracing and replay read the browser's performance entries, which keep the
+    // original URL even after it is scrubbed, so both stay off for reset links.
+    integrations: resetToken ? [] : [
         Sentry.browserTracingIntegration(),
         Sentry.replayIntegration(),
     ],

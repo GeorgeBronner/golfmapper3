@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Path, Query, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, literal_column
 from starlette import status
@@ -10,6 +10,7 @@ from app.geo import CountryCode, StateCode, check_state_for_country
 from app.limiter import limiter
 from app.models import CourseRequests, Courses, UserCourses, Users, course_display_name
 from app.routers.garmin_courses import CourseBase
+from app.routers.password_reset import discard_reset_tokens, queue_password_changed_email
 from app.security import NewPassword, hash_password
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -268,6 +269,7 @@ async def reset_user_password(
     user: admin_dependency,
     db: db_dependency,
     password_reset: PasswordReset,
+    background_tasks: BackgroundTasks,
     user_id: int = Path(ge=1),
 ):
     target = db.query(Users).filter(Users.id == user_id).first()
@@ -275,7 +277,9 @@ async def reset_user_password(
         raise HTTPException(status_code=404, detail="User not found")
     target.hashed_password = hash_password(password_reset.new_password)
     target.token_version += 1
+    discard_reset_tokens(db, target.id)
     db.commit()
+    queue_password_changed_email(background_tasks, target)
     return {"message": "Password updated"}
 
 

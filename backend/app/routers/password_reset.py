@@ -9,6 +9,8 @@ from typing import Annotated
 
 import mailtrap as mt
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from limits import RateLimitItem
+from limits import parse as parse_limit
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -25,6 +27,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 TOKEN_EXPIRY_MINUTES = 15
+# Caps how many reset emails one inbox can be sent, however many IPs ask.
+EMAIL_RATE_LIMIT = parse_limit("3/hour")
+# Same idea for "password changed" notices: signup doesn't verify addresses, so
+# repeated password changes could otherwise flood someone else's inbox.
+CHANGED_EMAIL_RATE_LIMIT = parse_limit("5/hour")
 
 db_dependency = Annotated[Session, Depends(get_db)]
 
@@ -65,13 +72,81 @@ def _send_reset_email(to_email: str, to_name: str, reset_url: str) -> None:
     logger.info("Password reset email sent to %s", to_email)
 
 
+def _send_password_changed_email(to_email: str, to_name: str) -> None:
+    if not settings.MAILTRAP_API_KEY:
+        logger.warning("MAILTRAP_API_KEY not set — skipping email send for %s", to_email)
+        return
+
+    # APP_BASE_URL may be unset; the notice is still worth sending without a link.
+    forgot_url = f"{settings.APP_BASE_URL}/forgot-password" if settings.APP_BASE_URL else ""
+    advice = "If this wasn't you, reset your password right away"
+
+    client = mt.MailtrapClient(token=settings.MAILTRAP_API_KEY)
+    mail = mt.Mail(
+        sender=mt.Address(email=settings.FROM_EMAIL, name=settings.FROM_NAME),
+        to=[mt.Address(email=to_email, name=to_name)],
+        subject="Your GolfMapper password was changed",
+        text=(
+            f"Hi {to_name},\n\n"
+            "The password for your GolfMapper account was just changed.\n\n"
+            f"{advice}{f': {forgot_url}' if forgot_url else '.'}\n\n"
+            "— The GolfMapper Team"
+        ),
+        html=(
+            f"<p>Hi {html.escape(to_name)},</p>"
+            "<p>The password for your GolfMapper account was just changed.</p>"
+            + (f'<p>{advice}: <a href="{forgot_url}">Reset my password</a></p>' if forgot_url else f"<p>{advice}.</p>")
+            + "<p>— The GolfMapper Team</p>"
+        ),
+        category="Password Changed",
+    )
+    client.send(mail)
+    logger.info("Password changed email sent to %s", to_email)
+
+
+def _send_password_changed_email_background(user_id: int, to_email: str, to_name: str) -> None:
+    try:
+        _send_password_changed_email(to_email=to_email, to_name=to_name)
+    except Exception as e:
+        logger.error("Password changed email failed for user_id=%s: %s", user_id, e)
+
+
+def queue_password_changed_email(background_tasks: BackgroundTasks, user: Users) -> None:
+    """Tell the account owner their password changed. Call after the change is committed."""
+    if not _within_email_rate_limit(user.email, CHANGED_EMAIL_RATE_LIMIT, "password-changed-email"):
+        logger.warning("Password changed email rate limited for user_id=%s", user.id)
+        return
+    background_tasks.add_task(
+        _send_password_changed_email_background,
+        user.id,
+        user.email,
+        user.first_name or user.username,
+    )
+
+
+def _within_email_rate_limit(email: str, limit: RateLimitItem, namespace: str) -> bool:
+    if not limiter.enabled:
+        return True
+    return limiter.limiter.hit(limit, namespace, _hash_token(email.lower()))
+
+
+def discard_reset_tokens(db: Session, user_id: int) -> None:
+    """Cancel the user's unused reset links. The caller commits."""
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user_id,
+        PasswordResetToken.used == False,  # noqa: E712
+    ).delete()
+
+
 def _send_reset_email_background(user_id: int, to_email: str, to_name: str, reset_url: str) -> None:
     # Runs after the response is already sent (see forgot_password) so its
     # variable duration — dominated by the outbound Mailtrap call — can't
     # leak whether the email was registered through response timing.
     try:
         _send_reset_email(to_email=to_email, to_name=to_name, reset_url=reset_url)
-    except (mt.AuthorizationError, mt.APIError) as e:
+    except Exception as e:
+        # Catch everything, network errors included: an unhandled exception is
+        # reported to Sentry with local variables, which hold the reset link.
         logger.error("Password reset email failed for user_id=%s: %s", user_id, e)
 
 
@@ -109,14 +184,16 @@ async def forgot_password(
     # padding at the bottom absorbs whatever small variance is left.
     start = time.monotonic()
 
-    # Always return success to avoid user enumeration
-    user = db.query(Users).filter(func.lower(Users.email) == body.email.lower()).first()
+    # Always return success to avoid user enumeration. Over the per-email limit
+    # we do nothing, which leaves any link already sent still usable.
+    # The limit counts every address, registered or not, so hitting it says
+    # nothing about whether an account exists.
+    user = None
+    if _within_email_rate_limit(body.email, EMAIL_RATE_LIMIT, "forgot-password-email"):
+        user = db.query(Users).filter(func.lower(Users.email) == body.email.lower()).first()
     if user:
         # Invalidate any existing unused tokens for this user
-        db.query(PasswordResetToken).filter(
-            PasswordResetToken.user_id == user.id,
-            PasswordResetToken.used == False,  # noqa: E712
-        ).delete()
+        discard_reset_tokens(db, user.id)
 
         raw_token = secrets.token_urlsafe(32)
         token_hash = _hash_token(raw_token)
@@ -126,7 +203,8 @@ async def forgot_password(
         db.commit()
         logger.info("Password reset requested for user_id=%s", user.id)
 
-        reset_url = f"{settings.APP_BASE_URL}/reset-password?token={raw_token}"
+        # In the fragment, not the query string, so it never reaches server logs.
+        reset_url = f"{settings.APP_BASE_URL}/reset-password#token={raw_token}"
         background_tasks.add_task(
             _send_reset_email_background,
             user.id,
@@ -144,7 +222,12 @@ async def forgot_password(
 
 @router.post("/reset-password", status_code=status.HTTP_200_OK)
 @limiter.limit("10/minute")
-async def reset_password(request: Request, body: ResetPasswordRequest, db: db_dependency):
+async def reset_password(
+    request: Request,
+    body: ResetPasswordRequest,
+    db: db_dependency,
+    background_tasks: BackgroundTasks,
+):
     token_hash = _hash_token(body.token)
     now = datetime.now(timezone.utc)
 
@@ -175,6 +258,7 @@ async def reset_password(request: Request, body: ResetPasswordRequest, db: db_de
     user.token_version += 1
     reset_token.used = True
     db.commit()
+    queue_password_changed_email(background_tasks, user)
 
     logger.info("Password reset completed for user_id=%s", user.id)
     return {"message": "Password updated successfully."}
