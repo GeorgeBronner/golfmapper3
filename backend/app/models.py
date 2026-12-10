@@ -61,6 +61,7 @@ class Users(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True, autoincrement=True)
+    # The DB allows NULL in the columns typed non-Optional below, but the app always sets them.
     email: Mapped[str] = mapped_column(String, unique=True, nullable=True)
     username: Mapped[str] = mapped_column(String, unique=True, nullable=True)
     first_name: Mapped[str] = mapped_column(String, nullable=True)
