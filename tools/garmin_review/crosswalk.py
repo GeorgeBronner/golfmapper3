@@ -25,9 +25,11 @@ KEYS = PROJECTS / "keys" / "golfMapperDB"
 CURRENT_DB = KEYS / "golf_mapper.db"
 PRE_MIGRATION_DB = KEYS / "golf_mapper_before_5_16_26_migration.db"
 OLD_GARMIN_DB = KEYS / "garmin.db"
-NEW_DB = PROJECTS / "garmin-golf" / "data" / "golf.db"
-# CSV columns: current_id,new_id,note. An empty new_id means "not in the new data, carry it over".
+NEW_DB = Path(os.environ.get("GARMIN_DB") or PROJECTS / "garmin-golf" / "data" / "golf.db")
+# CSV columns: current_id,new_id,point,note. point is "current" or "new";
+# an empty new_id means "not in the new data, carry the course over".
 DECISIONS = Path(os.environ.get("GARMIN_DECISIONS") or KEYS / "garmin_review_decisions.csv")
+DECISION_FIELDS = ["current_id", "new_id", "point", "note"]
 OUTPUT = REPO / "plans" / "garmin_review" / "crosswalk.csv"
 
 FIRST_MANUAL_ID = 30307
@@ -104,10 +106,10 @@ def km(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 12742 * math.asin(math.sqrt(h))
 
 
-def query(path: Path, sql: str) -> list[sqlite3.Row]:
+def query(path: Path, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
-        return db.execute(sql).fetchall()
+        return db.execute(sql, params).fetchall()
 
 
 def old_garmin_links(current: dict[int, sqlite3.Row]) -> dict[int, sqlite3.Row]:
@@ -198,27 +200,45 @@ def classify(course: sqlite3.Row, best: tuple, others: list[tuple]) -> tuple[str
     return "missing", "no convincing candidate"
 
 
-def main() -> None:
-    current = {r["id"]: r for r in query(CURRENT_DB, "SELECT * FROM courses")}
-    played = {r["course_id"] for r in query(CURRENT_DB, "SELECT course_id FROM user_courses")}
-    ranked = {r["course_id"] for r in query(CURRENT_DB, "SELECT course_id FROM ranking_entries")}
-    wanted = sorted(i for i in current if i in played or i in ranked or i >= FIRST_MANUAL_ID)
-
+def load_new() -> tuple[dict[int, sqlite3.Row], dict, Counter]:
+    """New courses by id, a one-degree grid of them per country, and how many share each point."""
     new = {r["id"]: r for r in query(NEW_DB, "SELECT * FROM courses WHERE status = 'active'")}
     grid = defaultdict(list)
     for n in new.values():
         code = n["country_code"]
         country = "USA" if code in TERRITORIES else ALPHA2_TO_ALPHA3.get(code.lower(), code)
         grid[(country, math.floor(n["lat"]), math.floor(n["lon"]))].append(n)
-    shared = Counter((n["lat"], n["lon"]) for n in new.values())
+    return new, grid, Counter((n["lat"], n["lon"]) for n in new.values())
+
+
+def read_decisions() -> dict[int, dict]:
+    if not DECISIONS.is_file():
+        return {}
+    with DECISIONS.open(newline="", encoding="utf-8-sig") as f:
+        return {int(r["current_id"]): r for r in csv.DictReader(f)}
+
+
+def write_decisions(decisions: dict[int, dict]) -> None:
+    """Replace the file in one step, so an interrupted write cannot lose earlier decisions."""
+    DECISIONS.parent.mkdir(parents=True, exist_ok=True)
+    partial = DECISIONS.with_suffix(".tmp")
+    with partial.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=DECISION_FIELDS)
+        writer.writeheader()
+        writer.writerows(decisions[i] for i in sorted(decisions))
+    partial.replace(DECISIONS)
+
+
+def build(decisions: dict[int, dict]) -> tuple[list[dict], dict]:
+    """The crosswalk rows, and what was loaded to make them."""
+    current = {r["id"]: r for r in query(CURRENT_DB, "SELECT * FROM courses")}
+    played = {r["course_id"] for r in query(CURRENT_DB, "SELECT course_id FROM user_courses")}
+    ranked = {r["course_id"] for r in query(CURRENT_DB, "SELECT course_id FROM ranking_entries")}
+    wanted = sorted(i for i in current if i in played or i in ranked or i >= FIRST_MANUAL_ID)
+    new, grid, shared = load_new()
 
     links = old_garmin_links(current)
     found = {i: candidates(current[i], links.get(i), grid) for i in wanted}
-
-    decisions = {}
-    if DECISIONS.is_file():
-        with DECISIONS.open(newline="", encoding="utf-8-sig") as f:
-            decisions = {int(r["current_id"]): r for r in csv.DictReader(f)}
 
     # Each new row goes to one current course: hand decisions first, then the best-scoring pairs.
     taken = {int(d["new_id"]): i for i, d in decisions.items() if d["new_id"]}
@@ -247,6 +267,7 @@ def main() -> None:
                 if owner is not None:
                     status, reason = "review" if status != "missing" else status, f"best row already given to #{owner}"
         point = (c["latitude"], c["longitude"])
+        default_point = "current" if course_id in played or course_id in ranked else ""
         rows.append({
             "current_id": course_id,
             "played": int(course_id in played),
@@ -268,18 +289,25 @@ def main() -> None:
             "new_lat": n["lat"] if n else "",
             "new_lon": n["lon"] if n else "",
             "old_garmin_id": links[course_id]["id"] if course_id in links else "",
-            "keep_point": "current" if course_id in played or course_id in ranked else "",
+            "keep_point": (decision or {}).get("point") or default_point,
         })  # fmt: skip
 
     order = {"review": 0, "missing": 1, "carry_over": 2, "decided": 3, "matched": 4}
     rows.sort(key=lambda r: (-r["played"], -r["ranked"], order[r["status"]], r["current_club"]))
+    return rows, {"current": current, "new": new, "grid": grid, "shared": shared, "links": links}
+
+
+def main() -> None:
+    decisions = read_decisions()
+    rows, loaded = build(decisions)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     with OUTPUT.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
 
-    print(f"{len(rows)} courses, {len(links)} linked to old Garmin, {len(decisions)} hand decisions -> {OUTPUT}")
+    linked = len(loaded["links"])
+    print(f"{len(rows)} courses, {linked} linked to old Garmin, {len(decisions)} hand decisions -> {OUTPUT}")
     for label, keep in (("played", lambda r: r["played"]), ("ranked only", lambda r: r["ranked"] and not r["played"]),
                         ("manual only", lambda r: not r["played"] and not r["ranked"])):  # fmt: skip
         print(f"  {label}: {dict(Counter(r['status'] for r in rows if keep(r)))}")

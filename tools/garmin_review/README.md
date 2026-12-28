@@ -22,5 +22,11 @@ uv run --project backend python tools/garmin_review/crosswalk.py
 
 Writes `plans/garmin_review/crosswalk.csv`. Statuses: `matched`, `review`, `missing`, `decided`, `carry_over`.
 Do not edit that file, because each run replaces it. Put hand decisions in
-`../keys/golfMapperDB/garmin_review_decisions.csv` with the columns `current_id,new_id,note`
+`../keys/golfMapperDB/garmin_review_decisions.csv` with the columns `current_id,new_id,point,note`
 (an empty `new_id` carries the current course over). Override the path with `GARMIN_DECISIONS`.
+
+## Review mode
+
+Choose "Review crosswalk" in the viewer. For each course, pick the Garmin row and keep your point or take
+Garmin's, or mark it as not in Garmin. Decisions are saved to the decisions file as you go and can be undone.
+One Garmin row can be given to only one current course.
