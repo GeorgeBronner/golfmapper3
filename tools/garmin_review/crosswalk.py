@@ -26,10 +26,10 @@ CURRENT_DB = KEYS / "golf_mapper.db"
 PRE_MIGRATION_DB = KEYS / "golf_mapper_before_5_16_26_migration.db"
 OLD_GARMIN_DB = KEYS / "garmin.db"
 NEW_DB = Path(os.environ.get("GARMIN_DB") or PROJECTS / "garmin-golf" / "data" / "golf.db")
-# CSV columns: current_id,new_id,point,note. point is "current" or "new";
+# CSV columns: current_id,new_id,point,lat,lon,note. point is "current", "new" or "other" (then lat,lon);
 # an empty new_id means "not in the new data, carry the course over".
 DECISIONS = Path(os.environ.get("GARMIN_DECISIONS") or KEYS / "garmin_review_decisions.csv")
-DECISION_FIELDS = ["current_id", "new_id", "point", "note"]
+DECISION_FIELDS = ["current_id", "new_id", "point", "lat", "lon", "note"]
 OUTPUT = REPO / "plans" / "garmin_review" / "crosswalk.csv"
 
 FIRST_MANUAL_ID = 30307
@@ -290,6 +290,8 @@ def build(decisions: dict[int, dict]) -> tuple[list[dict], dict]:
             "new_lon": n["lon"] if n else "",
             "old_garmin_id": links[course_id]["id"] if course_id in links else "",
             "keep_point": (decision or {}).get("point") or default_point,
+            "other_lat": (decision or {}).get("lat") or "",
+            "other_lon": (decision or {}).get("lon") or "",
         })  # fmt: skip
 
     order = {"review": 0, "missing": 1, "carry_over": 2, "decided": 3, "matched": 4}

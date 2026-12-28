@@ -3,9 +3,10 @@
 (() => {
   const $ = id => document.getElementById(id);
   const reviewLayer = L.layerGroup();
-  let rows = [], queue = [], at = 0, found = [], chosen = null, request = 0;
+  let rows = [], queue = [], at = 0, found = [], chosen = null, placed = null, request = 0;
 
   const FILTERS = {
+    open: r => r.question && r.status !== 'decided' && r.status !== 'carry_over',
     review: r => r.status === 'review',
     missing: r => r.status === 'missing',
     far: r => r.status === 'matched' && r.km_apart > 1,
@@ -49,6 +50,7 @@
     $('search').value = '';
     found = [];
     chosen = null;
+    placed = null;
     say('');
     $('position').textContent = row ? `${at + 1} of ${queue.length}` : 'Nothing in this list';
     buttons();
@@ -62,12 +64,15 @@
       el('div', 'meta', tags.filter(Boolean).join(' · ')),
       el('div', 'badge', describe(row)),
     );
+    if (row.question) $('subject').append(el('div', 'question', row.question), el('div', 'meta', row.evidence));
+    if (row.keep_point === 'other') placed = [row.other_lat, row.other_lon];
     $('note').value = row.note || '';
     await search('', mine);
   }
 
   function describe(row) {
-    if (row.status === 'decided') return `Decided: matched, keeping the ${row.keep_point === 'new' ? 'Garmin' : 'current'} point`;
+    const which = { new: 'Garmin', current: 'current', other: 'placed' }[row.keep_point];
+    if (row.status === 'decided') return `Decided: matched, keeping the ${which} point`;
     if (row.status === 'carry_over') return 'Decided: not in the new data';
     return { matched: 'Matched automatically', review: `Review: ${row.reason}`, missing: `Not found: ${row.reason}` }[row.status];
   }
@@ -125,6 +130,7 @@
       pin([c.lat, c.lon], i + 1, c === chosen ? 'chosen' : 'other', c === chosen ? 500 : 0).on('click', () => pick(c));
     });
     if (mine) pin(mine, '★', 'mine', 1000).bindTooltip('Current point');
+    if (placed) pin(placed, '+', 'placed', 900).bindTooltip('Placed point');
     if (mine && chosen) L.polyline([mine, [chosen.lat, chosen.lon]], { color: '#f76707', weight: 3 }).addTo(reviewLayer);
     if (!fit) return;
     const focus = chosen || found[0];
@@ -159,7 +165,17 @@
     }
   }
 
-  const decide = (newId, point) => save('PUT', { new_id: newId, point, note: $('note').value }, true);
+  // A placed point replaces "my point"; choosing Garmin's point ignores it.
+  const decide = (newId, point) => {
+    const other = point === 'current' && placed;
+    save('PUT', { new_id: newId, point: other ? 'other' : point, lat: other ? placed[0] : null, lon: other ? placed[1] : null, note: $('note').value }, true);
+  };
+  map.on('contextmenu', e => {
+    if (!document.body.classList.contains('reviewing') || !current()) return;
+    placed = [Number(e.latlng.lat.toFixed(6)), Number(e.latlng.wrap().lng.toFixed(6))];
+    draw(false);
+    say('Point placed: "keep my point" or "not in Garmin" will save it.');
+  });
   $('keepMine').addEventListener('click', () => decide(chosen.id, 'current'));
   $('useGarmin').addEventListener('click', () => decide(chosen.id, 'new'));
   $('carry').addEventListener('click', () => decide(null, 'current'));

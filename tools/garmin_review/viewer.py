@@ -6,6 +6,7 @@ Databases are opened read-only. The only file written is the decisions CSV (see 
 Serves course data only, never anything about users beyond whether a course was played.
 """
 
+import csv
 import os
 import threading
 from functools import cache
@@ -22,6 +23,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 HERE = Path(__file__).resolve().parent
 FIELDS = ["id", "lat", "lon", "name", "holes", "address", "city", "is_new"]
 NEARBY = 12
+# Optional research notes (current_id,question,evidence) for courses still needing a person.
+RESEARCH = crosswalk.OUTPUT.with_name("research.csv")
 
 app = FastAPI()
 # Stops another website from reaching this server through a DNS name that resolves to 127.0.0.1.
@@ -51,6 +54,8 @@ def with_decision(row: dict, decision: dict | None) -> dict:
         "reason": "",
         "note": decision["note"],
         "keep_point": decision.get("point") or row["keep_point"],
+        "other_lat": float(decision["lat"]) if decision.get("lat") else "",
+        "other_lon": float(decision["lon"]) if decision.get("lon") else "",
         "new_id": n["id"] if n else "",
         "new_name": n["name"] if n else "",
         "new_lat": n["lat"] if n else "",
@@ -104,7 +109,15 @@ def review_list():
     rows, _ = automatic()
     decisions = crosswalk.read_decisions()
     ordered = sorted(rows.values(), key=lambda r: (-r["played"], -r["ranked"], r["current_club"]))
-    return [with_decision(r, decisions.get(r["current_id"])) for r in ordered]
+    notes = read_research()
+    return [with_decision(r, decisions.get(r["current_id"])) | notes.get(r["current_id"], {}) for r in ordered]
+
+
+def read_research() -> dict[int, dict]:
+    if not RESEARCH.is_file():
+        return {}
+    with RESEARCH.open(newline="", encoding="utf-8-sig") as f:
+        return {int(r["current_id"]): {"question": r["question"], "evidence": r["evidence"]} for r in csv.DictReader(f)}
 
 
 @app.get("/api/review/{current_id}")
@@ -148,7 +161,9 @@ def candidates(current_id: int, q: str = ""):
 
 class Decision(BaseModel):
     new_id: int | None  # None: not in the new data, carry the current course over
-    point: Literal["current", "new"] = "current"
+    point: Literal["current", "new", "other"] = "current"
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
     note: str = Field(default="", max_length=500)
 
 
@@ -160,6 +175,8 @@ def decide(current_id: int, decision: Decision):
         raise HTTPException(status_code=422, detail="No such course in the new data")
     if decision.new_id is None and decision.point == "new":
         raise HTTPException(status_code=422, detail="There is no new point to use")
+    if decision.point == "other" and (decision.lat is None or decision.lon is None):
+        raise HTTPException(status_code=422, detail="A placed point needs lat and lon")
     with decisions_lock:
         decisions = crosswalk.read_decisions()
         for other, d in decisions.items():
@@ -169,10 +186,12 @@ def decide(current_id: int, decision: Decision):
             "current_id": current_id,
             "new_id": "" if decision.new_id is None else str(decision.new_id),
             "point": decision.point,
+            "lat": decision.lat if decision.point == "other" else "",
+            "lon": decision.lon if decision.point == "other" else "",
             "note": decision.note.strip(),
         }
         crosswalk.write_decisions(decisions)
-    return with_decision(row, decisions[current_id])
+    return with_decision(row, decisions[current_id]) | read_research().get(current_id, {})
 
 
 @app.delete("/api/decisions/{current_id}")
@@ -182,7 +201,7 @@ def undo(current_id: int):
         decisions = crosswalk.read_decisions()
         if decisions.pop(current_id, None) is not None:
             crosswalk.write_decisions(decisions)
-    return row
+    return row | read_research().get(current_id, {})
 
 
 if __name__ == "__main__":
