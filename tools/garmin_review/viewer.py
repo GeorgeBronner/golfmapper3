@@ -1,6 +1,6 @@
 """Throwaway viewer for the new Garmin scrape. Reads the database read-only; serves course data only.
 
-Run from the repo root:  uv run --project backend python tools/garmin_review/app.py
+Run from the repo root:  uv run --project backend python tools/garmin_review/viewer.py
 """
 
 import os
