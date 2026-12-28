@@ -58,17 +58,17 @@
     </select>
     <label><input type="checkbox" id="playedOnly"> Played only</label>
   </div>
-  <div class="row"><button type="button" id="prev">Previous</button><button type="button" id="next">Next</button><span id="position"></span></div>
+  <div class="row"><button type="button" id="prev" disabled>Previous</button><button type="button" id="next" disabled>Next</button><span id="position"></span></div>
   <div id="subject"></div>
   <div class="meta">★ is your current point; numbers are Garmin courses.</div>
   <ul id="candidates"></ul>
   <form id="searchForm" class="row"><input type="text" id="search" placeholder="Search Garmin names" aria-label="Search Garmin names"><button>Search</button></form>
   <div class="row"><input type="text" id="note" placeholder="Note (optional)" aria-label="Note" maxlength="500"></div>
   <div class="row">
-    <button type="button" id="keepMine">Match, keep my point</button>
-    <button type="button" id="useGarmin">Match, use Garmin point</button>
-    <button type="button" id="carry">Not in Garmin, keep mine</button>
-    <button type="button" id="undo">Undo decision</button>
+    <button type="button" id="keepMine" disabled>Match, keep my point</button>
+    <button type="button" id="useGarmin" disabled>Match, use Garmin point</button>
+    <button type="button" id="carry" disabled>Not in Garmin, keep mine</button>
+    <button type="button" id="undo" disabled>Undo decision</button>
   </div>
   <div id="message" role="status"></div>
 </aside>
