@@ -21,5 +21,6 @@ __pycache__/
 **/.env
 **/.env.*
 
-**/garmin.db
-**/golf_mapper.db
+# Databases, backups included. They hold user data, and the live one is bind-mounted
+# by compose, so none belongs in the image.
+**/*.db*
