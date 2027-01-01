@@ -13,7 +13,7 @@ Nothing critical.
 - [x] Items 4, 5, 6, 7, 8, 11, 14, 15, 17 and the Sentry CSP fix; 10, 12 and 16 dismissed (2026-11-16).
 - [ ] Item 3 (rate-limit client IP): confirm what the live NPM/Cloudflare proxy forwards before changing `limiter.py`.
 - [ ] Item 9 (container hardening): check DB ownership, then test on staging first.
-- [ ] Item 13 (CORS): set `CORS_ORIGINS` in the compose files and drop `allow_credentials`.
+- [x] Item 13 (CORS): set `CORS_ORIGINS` in the compose files and drop `allow_credentials` (2027-01-01).
 - [ ] Delete the stale `frontend/nginx.conf` and `frontend/Dockerfile` if unused (item 17).
 
 # Rankings and stats: remaining work (2026-11-09)

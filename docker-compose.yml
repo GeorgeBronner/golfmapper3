@@ -19,6 +19,8 @@ services:
       # deployment (oracle → golf.bronnerapp.com), same as the stage file
       # pins the staging origin. Only secrets come from the server .env.
       - APP_BASE_URL=https://golf.bronnerapp.com
+      # Only the deployed origin; the defaults in config.py include dev hosts.
+      - CORS_ORIGINS=["https://golf.bronnerapp.com"]
     restart: unless-stopped
     networks:
       - nginx-proxy

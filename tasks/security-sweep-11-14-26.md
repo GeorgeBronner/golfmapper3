@@ -93,11 +93,11 @@ High items are worth fixing soon; the rest is hardening.
 - [x] **12. Reset-email flooding.** `forgot-password` has no per-email cooldown, and each request invalidates the
       previous link, so a victim's reset can be kept from working.
       Dismissed 2026-11-16: low impact for a small app.
-- [ ] **13. CORS defaults are too broad.** `backend/app/config.py:30-55` allows localhost, a LAN IP, a public IP and
+- [x] **13. CORS defaults are too broad.** `backend/app/config.py:30-55` allows localhost, a LAN IP, a public IP and
       plain-`http://` versions of the production hosts, with `allow_credentials=True` (not needed: auth is a bearer
       header). The 2026-07-23 review kept the dev hosts on purpose (#15); the smaller fix is to set `CORS_ORIGINS` in
       the production and staging compose files and drop `allow_credentials`.
-      Left open 2026-11-16 to address later.
+      Done 2027-01-01.
 - [x] **14. Dependency advisories.** Backend (`pip-audit`): `certifi` 2026.7.22, `dnspython` 2.9.0 and
       `opentelemetry-api` 1.45.1 each have a patch release. Frontend (`npm audit`): `follow-redirects` via axios (not
       used by the browser build) and `happy-dom` (test-only).
