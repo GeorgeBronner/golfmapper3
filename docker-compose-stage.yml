@@ -17,4 +17,6 @@ services:
       - MAILTRAP_API_KEY=${MAILTRAP_API_KEY}
       # Required to enable staging reset links; without it, reset emails are disabled
       - APP_BASE_URL=https://golf-stage.lab.bronnerapp.com
+      # Only the deployed origin; the defaults in config.py include dev hosts.
+      - CORS_ORIGINS=["https://golf-stage.lab.bronnerapp.com"]
     restart: unless-stopped
