@@ -145,8 +145,8 @@ def _send_reset_email_background(user_id: int, to_email: str, to_name: str, rese
     try:
         _send_reset_email(to_email=to_email, to_name=to_name, reset_url=reset_url)
     except Exception as e:
-        # Catch everything, network errors included: an unhandled exception is
-        # reported to Sentry with local variables, which hold the reset link.
+        # Catch everything, network errors included: the failure should be logged
+        # with the user's ID, not surface as an unhandled background-task error.
         logger.error("Password reset email failed for user_id=%s: %s", user_id, e)
 
 
