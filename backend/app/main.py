@@ -22,6 +22,7 @@ from app.routers import admin, auth, course_requests, garmin_courses, map, passw
 
 try:
     import sentry_sdk
+    from sentry_sdk.integrations.logging import LoggingIntegration
 
     sentry_sdk_available = True
 except ImportError:
@@ -47,14 +48,35 @@ _handler.setFormatter(_JsonFormatter())
 logging.basicConfig(handlers=[_handler], level=logging.INFO, force=True)
 logger = logging.getLogger(__name__)
 
+
 # --- Sentry ---
-if sentry_sdk_available and settings.SENTRY_DSN:
+def _init_sentry(dsn: str, traces_sample_rate: float, **options) -> None:
     sentry_sdk.init(
-        dsn=settings.SENTRY_DSN,
+        dsn=dsn,
         environment=settings.ENVIRONMENT,
-        traces_sample_rate=settings.TRACES_SAMPLE_RATE,
-        profiles_sample_rate=0.0,
+        traces_sample_rate=traces_sample_rate,
+        # The SDK collects nearly everything unless told not to, and this app
+        # handles passwords and reset tokens.
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            # Adds the proxy headers that carry the client IP to the built-in denylist.
+            "http_headers": {"request": {"mode": "denylist", "terms": ["forwarded", "-ip"]}},
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "database_query_data": False,
+            # Filtering is by variable name only, which misses secrets held inside
+            # objects such as request models and outgoing mail.
+            "stack_frame_variables": False,
+        },
+        # logger.error() creates a Sentry event only when asked for here.
+        integrations=[LoggingIntegration(event_level=logging.ERROR, level=None)],
+        **options,
     )
+
+
+if sentry_sdk_available and settings.SENTRY_DSN:
+    _init_sentry(settings.SENTRY_DSN, settings.TRACES_SAMPLE_RATE)
 
 
 # The interactive API docs are a development aid. On deployed environments
